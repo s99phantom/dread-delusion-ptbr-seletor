@@ -80,19 +80,50 @@ if (-not (Test-Path $bakLvl)) { Copy-Item -LiteralPath $LvlPath -Destination $ba
 # Always patch from clean backup
 $gaBytes = [System.IO.File]::ReadAllBytes($bakGa)
 
-$patches = @(
-    @{ CheckOff = 0x408B79; Expected = "4533c033d2e81dc96e01"; PatchOff = 0x408B7C; Replace = "b201" },
-    @{ CheckOff = 0x407A2B; Expected = "4533c033d2e86bda6e01"; PatchOff = 0x407A2E; Replace = "b201" },
-    @{ CheckOff = 0x4086D0; Expected = "40534883ec20";         PatchOff = 0x4086D0; Replace = "b801000000c3" },
-    @{ CheckOff = 0x4068A4; Expected = "e8177ad2008d50ff";     PatchOff = 0x4068A4; Replace = "ba01000000909090" }
+# Supports both Steam build and GOG/Standalone build (Unity 2022.3.60f1)
+$profiles = @(
+    @{
+        Name = "Steam (Unity 2022.3.60f1)"
+        Patches = @(
+            @{ CheckOff = 0x408A99; Expected = "4533c033d2e89dc86e01"; PatchOff = 0x408A9C; Replace = "b201" },
+            @{ CheckOff = 0x407A3B; Expected = "4533c033d2e8fbd86e01"; PatchOff = 0x407A3E; Replace = "b201" },
+            @{ CheckOff = 0x4085F0; Expected = "40534883ec20";         PatchOff = 0x4085F0; Replace = "b801000000c3" },
+            @{ CheckOff = 0x406934; Expected = "e82778d2008d50ff";     PatchOff = 0x406934; Replace = "ba01000000909090" }
+        )
+    },
+    @{
+        Name = "Standalone/GOG (Unity 2022.3.60f1)"
+        Patches = @(
+            @{ CheckOff = 0x408B79; Expected = "4533c033d2e81dc96e01"; PatchOff = 0x408B7C; Replace = "b201" },
+            @{ CheckOff = 0x407A2B; Expected = "4533c033d2e86bda6e01"; PatchOff = 0x407A2E; Replace = "b201" },
+            @{ CheckOff = 0x4086D0; Expected = "40534883ec20";         PatchOff = 0x4086D0; Replace = "b801000000c3" },
+            @{ CheckOff = 0x4068A4; Expected = "e8177ad2008d50ff";     PatchOff = 0x4068A4; Replace = "ba01000000909090" }
+        )
+    }
 )
 
-foreach ($p in $patches) {
-    $exp = HexToBytes $p.Expected
-    if (-not (BytesMatch $gaBytes $p.CheckOff $exp)) {
-        Write-Host ("[ERRO] Versao de GameAssembly.dll incompativel (falha na verificacao em 0x{0:X}). Nada foi alterado." -f $p.CheckOff) -ForegroundColor Red
-        exit 1
+$matchedProfile = $null
+foreach ($prof in $profiles) {
+    $allOk = $true
+    foreach ($p in $prof.Patches) {
+        if (-not (BytesMatch $gaBytes $p.CheckOff (HexToBytes $p.Expected))) {
+            $allOk = $false
+            break
+        }
     }
+    if ($allOk) {
+        $matchedProfile = $prof
+        break
+    }
+}
+
+if ($null -eq $matchedProfile) {
+    Write-Host "[ERRO] Versao de GameAssembly.dll incompativel com os perfis conhecidos. Nada foi alterado." -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ("Versao detectada: {0}" -f $matchedProfile.Name) -ForegroundColor Cyan
+foreach ($p in $matchedProfile.Patches) {
     $rep = HexToBytes $p.Replace
     [Array]::Copy($rep, 0, $gaBytes, $p.PatchOff, $rep.Length)
 }
